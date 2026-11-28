@@ -1,0 +1,89 @@
+# Builds and publishes a release when a version tag (v*) is pushed.
+# Tags are created on the lean `main` branch by tools/publish-main.ps1 (on `dev`).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+
+      - name: Check tag matches ics_version.py
+        id: meta
+        shell: pwsh
+        run: |
+          $version = (python -c "from ics_version import __version__; print(__version__)").Trim()
+          if ("v$version" -ne "${{ github.ref_name }}") {
+            throw "Tag ${{ github.ref_name }} does not match ics_version.py ($version)"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "prerelease=$(($version -like '0.*') -or ($version -like '*-*'))".ToLower() >> $env:GITHUB_OUTPUT
+
+      - name: Build portable distribution
+        shell: cmd
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python.exe -m pip install --upgrade pip
+          .venv\Scripts\python.exe -m pip install -r requirements-build.txt
+          .venv\Scripts\python.exe -m pip check
+          call build.bat
+
+      - name: Offline runtime self-test
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP "runtime-report.json"
+          $process = Start-Process -FilePath "dist\ics-importer\ics-importer.exe" `
+            -ArgumentList @("--check-runtime", "`"$report`"") -Wait -PassThru
+          $data = Get-Content $report -Raw | ConvertFrom-Json
+          $data | ConvertTo-Json -Depth 5
+          if ($process.ExitCode -ne 0 -or -not $data.ok -or -not $data.frozen -or
+              $data.version -ne "${{ steps.meta.outputs.version }}") {
+            throw "Runtime self-test failed"
+          }
+
+      - name: Package assets
+        shell: pwsh
+        run: |
+          $v = "${{ steps.meta.outputs.version }}"
+          New-Item -ItemType Directory -Force release | Out-Null
+          $bin = "release\exchange-ics-importer-$v-win-amd64.zip"
+          $src = "release\exchange-ics-importer-$v-source.zip"
+          Compress-Archive -Path "dist\ics-importer" -DestinationPath $bin
+          git archive --format=zip --prefix="exchange-ics-importer-$v/" -o $src HEAD
+          Get-ChildItem release\*.zip | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name
+          } | Set-Content -Encoding ascii release\SHA256SUMS.txt
+          Get-Content release\SHA256SUMS.txt
+
+          # Release notes: the matching CHANGELOG section plus provenance.
+          $lines = Get-Content CHANGELOG.md
+          $start = [array]::IndexOf($lines, ($lines | Where-Object { $_ -like "## [$v]*" } | Select-Object -First 1))
+          if ($start -lt 0) { throw "CHANGELOG.md has no section for $v" }
+          $end = $lines.Count
+          for ($i = $start + 1; $i -lt $lines.Count; $i++) { if ($lines[$i] -like "## *") { $end = $i; break } }
+          $notes = @($lines[($start + 1)..($end - 1)])
+          $notes += ""
+          $notes += "Built from ``main`` commit ${{ github.sha }} on GitHub Actions (windows-latest, Python 3.12 x64)."
+          $notes += "Extract the whole ZIP; ``ics-importer.exe`` needs the ``_internal`` folder. Verify downloads with ``SHA256SUMS.txt``."
+          $notes | Set-Content -Encoding utf8 release\NOTES.md
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: exchange-ics-importer ${{ steps.meta.outputs.version }}
+          body_path: release/NOTES.md
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          files: |
+            release/*.zip
+            release/SHA256SUMS.txt

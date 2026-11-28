@@ -1,0 +1,41 @@
+# Offline test suite and portable-build check for the development branch.
+# No real Outlook calendars, feeds or tokens are used in CI.
+name: CI
+
+on:
+  push:
+    branches: [dev]
+  pull_request:
+    branches: [dev]
+  workflow_dispatch:
+
+jobs:
+  test-and-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+
+      - name: Install
+        shell: cmd
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python.exe -m pip install --upgrade pip
+          .venv\Scripts\python.exe -m pip install -r requirements-build.txt
+          .venv\Scripts\python.exe -m pip check
+
+      - name: Offline tests
+        shell: cmd
+        run: .venv\Scripts\python.exe -m unittest discover -s tests/ics_importer -p "test_*.py" -v
+
+      - name: Build
+        shell: cmd
+        run: call build.bat
+
+      - name: Frozen runtime check (no Python on PATH, path with spaces)
+        shell: cmd
+        run: .venv\Scripts\python.exe tests\ics_importer\check_frozen_runtime.py

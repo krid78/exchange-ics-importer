@@ -1,5 +1,11 @@
 # Manual ICS calendar importer
 
+> Technical reference of **exchange-ics-importer**. Steps 1–20 were developed in
+> `krid78/exchange-mirror` (branch `codex/ics-outlook-importer`, up to commit
+> `e735f5e`) and extracted unchanged on 2026-11-28; the standalone repository
+> renamed `build-importer.bat`/`requirements-importer*.txt` to
+> `build.bat`/`requirements*.txt`. User documentation: [README](../README.md).
+
 ## Intended behavior
 
 The importer is a separate, manually started tool for synchronizing a public
@@ -47,7 +53,8 @@ Step 18 adds reproducible real-Outlook acceptance evidence and explicit open che
 Follow-up fixes add safe diagnostics, change-key inventory reuse and live row status.
 Step 19 adds the standalone Windows distribution and offline runtime diagnostics.
 Step 20 completes usage/migration/recovery documentation and local MR preparation.
-The existing Exchange Mirror behavior is unchanged.
+After step 20 the importer was extracted into this standalone repository (version 0.1.0).
+The existing Exchange Mirror behavior was unchanged by these steps.
 
 The user has accepted the bounded real import and the executable. Exchange server
 free/busy publication, Outlook-client restart and a separate clean machine without

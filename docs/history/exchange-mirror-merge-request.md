@@ -1,5 +1,9 @@
 # Manual ICS importer: merge-request draft
 
+> **Archived.** Historical draft from `krid78/exchange-mirror` (commit `e735f5e`).
+> The importer was not merged there; it was extracted into this repository
+> instead. Branch names, test counts and links below describe that time.
+
 ## Proposed title
 
 Add a manual one-way ICS calendar importer for classic Outlook

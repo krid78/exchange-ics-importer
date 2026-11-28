@@ -1,0 +1,24 @@
+# Files published on the lean `main` branch (one path per line).
+# tools/publish-main.ps1 copies exactly these blobs from `dev`.
+.gitattributes
+.gitignore
+.github/workflows/release.yml
+CHANGELOG.md
+LICENSE
+README.md
+build.bat
+requirements.txt
+requirements-build.txt
+ics_importer.py
+ics_version.py
+ics_gui.py
+ics_http.py
+ics_lock.py
+ics_model.py
+ics_outlook.py
+ics_profiles.py
+ics_recurrence.py
+ics_run.py
+ics_runtime.py
+ics_source.py
+ics_sync.py

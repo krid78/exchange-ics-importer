@@ -1,5 +1,11 @@
 # ICS importer test foundation
 
+> **Current commands:** see [CONTRIBUTING.md](../../CONTRIBUTING.md). The step
+> records below, and BUILD/ACCEPTANCE/RELEASE.md, are historical evidence from
+> `krid78/exchange-mirror` up to commit `e735f5e` (26.10.2026); file names there
+> may predate the renames (`build-importer.bat`, `requirements-importer*.txt`).
+> The standalone repository adds `test_categories.py` (219 tests in total).
+
 ## Documentation and delivery (step 20)
 
 [RELEASE.md](RELEASE.md) records the fresh-profile walkthrough, branch/dependency
