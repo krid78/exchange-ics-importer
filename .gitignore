@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Environments
+.venv/
+venv/
+
+# Build output (releases are published as assets, never committed)
+build/
+dist/
+release/
+*.spec
+
+# Local data that may contain feed URLs, tokens or calendar IDs
+profiles.json
+*.profiles.json
+runtime-report.json
+*.ics
+!tests/ics_importer/fixtures/*.ics
