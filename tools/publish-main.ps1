@@ -56,12 +56,15 @@ $env:GIT_INDEX_FILE = $index
 try {
     Invoke-Git read-tree --empty | Out-Null
     foreach ($path in $paths) {
-        $entry = Invoke-Git ls-tree $devCommit -- $path
-        if (-not $entry) { throw "Manifest path missing on dev: $path" }
-        $entry | git update-index --index-info
-        if ($LASTEXITCODE -ne 0) { throw "Could not stage $path" }
+        $entry = Invoke-Git ls-tree --format="%(objectmode),%(objectname)" $devCommit -- $path
+        if (-not $entry -or @($entry).Count -ne 1 -or $entry -notmatch "^100(644|755),[0-9a-f]{40}$") {
+            throw "Manifest path is not a single file on dev: $path"
+        }
+        Invoke-Git update-index --add --cacheinfo "$entry,$path" | Out-Null
     }
     $tree = Invoke-Git write-tree
+    $count = @(Invoke-Git ls-tree -r --name-only $tree).Count
+    if ($count -ne $paths.Count) { throw "Lean tree has $count files, manifest lists $($paths.Count)." }
 } finally {
     Remove-Item Env:GIT_INDEX_FILE
     Remove-Item $index -ErrorAction SilentlyContinue
