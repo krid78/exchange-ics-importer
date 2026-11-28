@@ -89,6 +89,8 @@ def default_profiles_path():
     appdata = os.environ.get("APPDATA")
     if not appdata:
         raise ProfileError("APPDATA is unavailable; provide an explicit profiles path")
+    # Compatibility path kept from the exchange-mirror era: same profiles, same
+    # import identities and a lock namespace shared with older builds.
     return Path(appdata) / "Exchange Mirror" / "ics-importer" / "profiles.json"
 
 

@@ -236,11 +236,11 @@ certificate verification belongs to the standard library, not a simulated certif
 Run from the repository root on Windows:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-importer.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m unittest discover -s tests/ics_importer -p "test_*.py" -v
 ```
 
-The parser tests need the dependencies from `requirements-importer.txt`; package
+The parser tests need the dependencies from `requirements.txt`; package
 installation requires network access once. The test run itself is entirely offline.
 The tests import `ics_model` and `ics_source`, but do not import the tray/mirror application,
 connect to Outlook, download a feed, or modify calendars. No credentials or further

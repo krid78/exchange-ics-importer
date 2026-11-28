@@ -10,6 +10,8 @@ import tkinter as tk
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from ics_version import __version__
+
 
 def check_runtime(report_path):
     """Exercise bundled runtime without user profiles, network or Outlook access.
@@ -17,7 +19,7 @@ def check_runtime(report_path):
     Write only a diagnostic report and temporary synthetic profile. The window is
     withdrawn; no preview or synchronization is requested.
     """
-    report = {"ok": False, "frozen": bool(getattr(sys, "frozen", False))}
+    report = {"ok": False, "version": __version__, "frozen": bool(getattr(sys, "frozen", False))}
     root = None
     window = None
     stage = "dependencies"

@@ -81,7 +81,7 @@ The separate planner enforces the Busy projection; the adapter performs Outlook 
 
 ## Offline parsing (step 3)
 
-Install `requirements-importer.txt` into the development environment. The importer
+Install `requirements.txt` into the development environment. The importer
 uses the `icalendar` library, pinned independently of the existing application.
 `parse_ics(data, profile_id)` accepts UTF-8 bytes or text and returns a tuple of
 `SourceEvent` records. It performs no file, network or Outlook operations.
@@ -117,7 +117,7 @@ are rebuilt for each snapshot, including custom TZIDs. Missing/duplicate/broken
 definitions and unknown zone references fail the complete snapshot. A prior parse
 must not supply a cached custom zone to a later snapshot. `tzdata` provides IANA
 data on Windows; `python-dateutil` supplies transition validation. Both direct
-dependencies are recorded in `requirements-importer.txt`.
+dependencies are recorded in `requirements.txt`.
 
 Floating timestamps require the caller to pass `floating_timezone="Europe/Berlin"`
 (or a custom TZID defined in that snapshot) to `parse_ics`. The machine timezone
@@ -531,7 +531,7 @@ outside any already-open `outlook_session` on the same thread.
 ## Preview GUI (step 16)
 
 Start from the project directory with `.venv\Scripts\python.exe ics_importer.py`
-after installing `requirements-importer.txt`. Classic Outlook must be running for
+after installing `requirements.txt`. Classic Outlook must be running for
 calendar selection and preview. `--profiles PATH` optionally selects another JSON
 profiles file; this does not relocate the coordinator's per-user run locks.
 
@@ -666,9 +666,9 @@ account-to-account Mirror synchronization also remains outside this isolated tes
 
 ## Standalone distribution (step 19)
 
-`build-importer.bat` invokes PyInstaller from the project's `.venv`, producing a
+`build.bat` invokes PyInstaller from the project's `.venv`, producing a
 windowed, one-directory distribution in `dist/ics-importer`. Build dependencies
-are separate in `requirements-importer-build.txt`. Install them explicitly before
+are separate in `requirements-build.txt`. Install them explicitly before
 building; the script fails on a missing environment/dependency or failed build.
 It resolves inputs relative to its own directory, so invoking it from another
 working directory is supported. Output and generated spec files stay under the

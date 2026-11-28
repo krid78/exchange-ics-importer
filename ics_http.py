@@ -10,6 +10,7 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 from ics_source import _check_envelope
+from ics_version import __version__
 
 
 class FeedDownloadError(ValueError):
@@ -62,7 +63,7 @@ def fetch_ics(url, *, timeout=30.0, max_bytes=5_000_000, opener=None):
         if opener is None:
             opener = build_opener(_SameOriginRedirect(), HTTPSHandler(context=ssl.create_default_context()))
         request = Request(url, headers={"Accept": "text/calendar", "Accept-Encoding": "identity",
-                                       "User-Agent": "Exchange-Mirror-ICS-Importer"})
+                                       "User-Agent": f"exchange-ics-importer/{__version__}"})
         deadline = time.monotonic() + timeout
         with opener.open(request, timeout=timeout) as response:
             if response.status != 200:

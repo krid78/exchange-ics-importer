@@ -2,7 +2,7 @@
 setlocal
 pushd "%~dp0"
 if not exist ".venv\Scripts\python.exe" (
-    echo Create .venv and install requirements-importer-build.txt first.
+    echo Create .venv and install requirements-build.txt first.
     popd
     exit /b 1
 )

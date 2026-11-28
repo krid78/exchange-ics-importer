@@ -77,7 +77,7 @@ the protected-file diff is empty. This is the intended result, not a test failur
 The local `main` (`3c7763e`) lacks the privacy dependency's four commits. Only the
 fork's `origin` remote is configured. No external repository state was fetched,
 no rebase performed and no remote MR/push created. The prepared
-[MR draft](../../docs/ics-importer-merge-request.md) records the dependent target
+[MR draft](../../docs/history/exchange-mirror-merge-request.md) records the dependent target
 and the need to refresh/review/test the upstream base before later publication.
 
 Remaining acceptance limits are unchanged: actual server-side account free/busy,
