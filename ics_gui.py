@@ -167,17 +167,32 @@ _APPROVAL_BLOCKERS = {"Deletion preview requires explicit confirmation", "Empty 
                       "Large removal requires separate confirmation"}
 
 
-def confirm_preview(preview, ask):
-    """Confirm only the displayed eligible changes; data/scope blockers cannot be overridden."""
+def _eligible_deletions(preview):
+    return [candidate for candidate in preview.plan.pending_deletions if set(candidate.blockers) <= _APPROVAL_BLOCKERS]
+
+
+def change_count(preview):
+    """Number of changes a confirmed run of this preview may apply."""
+    return (sum(op.kind in (OperationKind.CREATE, OperationKind.UPDATE) for op in preview.plan.operations)
+            + len(_eligible_deletions(preview)))
+
+
+def confirm_preview(preview, ask, *, save_name=None):
+    """Confirm only the displayed eligible changes; data/scope blockers cannot be overridden.
+
+    ``save_name`` announces that the profile is saved before any appointment changes.
+    """
     counts = {kind: sum(op.kind is kind for op in preview.plan.operations) for kind in (OperationKind.CREATE, OperationKind.UPDATE)}
-    eligible = [candidate for candidate in preview.plan.pending_deletions if set(candidate.blockers) <= _APPROVAL_BLOCKERS]
+    eligible = _eligible_deletions(preview)
     pending = len(preview.plan.pending_deletions) - len(eligible)
     if preview.plan.has_conflicts:
         raise FormError("Resolve the listed conflicts before synchronizing.")
     if counts[OperationKind.CREATE] or counts[OperationKind.UPDATE] or eligible:
+        saving = (f"The profile “{save_name}” is saved first, before any appointment changes.\n\n"
+                  if save_name is not None else "")
         text = (f"Destination: {preview.profile.destination.display_name}\n"
                 f"New: {counts[OperationKind.CREATE]}\nUpdates: {counts[OperationKind.UPDATE]}\nDeletions: {len(eligible)}\n"
-                f"Removals that remain pending: {pending}\n\nApply these changes?")
+                f"Removals that remain pending: {pending}\n\n{saving}Apply these changes?")
         if not ask("Synchronize reviewed preview?", text):
             return None
     blockers = {blocker for candidate in eligible for blocker in candidate.blockers}
@@ -258,7 +273,7 @@ class ImporterWindow:
         frame.columnconfigure(1, weight=1)
         frame.rowconfigure(9, weight=1)
         ttk.Label(frame, text="ICS Calendar Importer", font=("Segoe UI", 16, "bold")).grid(row=0, column=0, columnspan=3, sticky="w")
-        ttk.Label(frame, text="Build and review a preview before applying changes to Outlook.").grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 14))
+        ttk.Label(frame, text="1  Choose source and calendar   →   2  Build preview   →   3  Review and synchronize").grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 14))
         toolbar = ttk.Frame(frame)
         toolbar.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(0, 12))
         toolbar.columnconfigure(1, weight=1)
@@ -297,11 +312,16 @@ class ImporterWindow:
             entry = ttk.Entry(dates, textvariable=self.values[name], width=width)
             entry.grid(row=0, column=column + 1, padx=(0, 16))
             self.editable.append(entry)
-        actions = ttk.Frame(frame)
-        actions.grid(row=8, column=0, columnspan=3, sticky="ew", pady=(0, 8))
+        action_area = ttk.Frame(frame)
+        action_area.grid(row=8, column=0, columnspan=3, sticky="ew", pady=(0, 8))
+        actions = ttk.Frame(action_area)
+        actions.pack(side="top", fill="x")
+        self.action_hint = tk.StringVar(self.root, "")
+        self.action_hint_label = ttk.Label(action_area, textvariable=self.action_hint, foreground="#555555")
+        self.action_hint_label.pack(side="top", anchor="w", pady=(4, 0))
         self.preview_button = ttk.Button(actions, text="Build preview", command=self.build_preview)
         self.preview_button.pack(side="left")
-        self.execute_button = ttk.Button(actions, text="Synchronize preview", command=self.synchronize)
+        self.execute_button = ttk.Button(actions, text="Synchronize…", command=self.synchronize)
         self.execute_button.pack(side="left", padx=(8, 0))
         self.cancel_button = ttk.Button(actions, text="Cancel run", command=self.cancel_run, state="disabled")
         self.cancel_button.pack(side="left", padx=(8, 0))
@@ -341,7 +361,8 @@ class ImporterWindow:
     def _resize(self, event):
         if event.widget is self.root:
             width = max(400, event.width - 40)
-            for label in (self.hint_label, self.time_label, self.note_label, self.status_label, self.report_label, self.picker_notice_label):
+            for label in (self.hint_label, self.time_label, self.note_label, self.status_label, self.report_label,
+                          self.picker_notice_label, self.action_hint_label):
                 label.configure(wraplength=width)
             self.summary_label.configure(wraplength=max(180, event.width - 650))
 
@@ -393,6 +414,10 @@ class ImporterWindow:
     def _changed(self, field=None, *args):
         if self._loading:
             return
+        if field == "name":
+            # The name only labels the profile; it does not change what a preview proposes.
+            self._refresh_actions(self.jobs.busy)
+            return
         if self._executing and self.jobs.busy:
             self._cancel.set()
         if field in ("url", "start", "end", "zone") and self.complete_export.get():
@@ -406,7 +431,7 @@ class ImporterWindow:
         self.summary.set("No preview yet.")
         self.selection_note.set("Select a row to see its full review note.")
         self.status.set("Inputs changed. Build a preview to inspect the proposed changes.")
-        self.execute_button.configure(state="disabled")
+        self._refresh_actions(self.jobs.busy)
 
     def _collect(self):
         form = ProfileForm(self._draft_id, self.values["name"].get(), self.values["url"].get(), self.destination,
@@ -422,6 +447,26 @@ class ImporterWindow:
         self._base = profile
         return profile
 
+    def _check_unique_name(self, profile):
+        if any(p.profile_id != profile.profile_id and p.name.casefold() == profile.name.casefold() for p in self.profiles):
+            raise FormError("Choose a unique profile name.")
+
+    def _store_profile(self, profile):
+        """Persist ``profile`` with the other known profiles; raises before replacing anything on error."""
+        self._check_unique_name(profile)
+        profiles = [profile if p.profile_id == profile.profile_id else p for p in self.profiles]
+        if all(p.profile_id != profile.profile_id for p in self.profiles):
+            profiles.append(profile)
+        save_profiles(profiles, self.profiles_path)
+        self.profiles = profiles
+
+    def _reviewed_for(self, profile):
+        """The current preview, relabelled when only the profile name differs; otherwise None."""
+        reviewed = self.last_preview
+        if reviewed is None or replace(profile, name=reviewed.profile.name) != reviewed.profile:
+            return None
+        return reviewed if profile == reviewed.profile else replace(reviewed, profile=profile)
+
     def save_profile(self):
         if self.jobs.busy or self._profile_load_error:
             return
@@ -429,14 +474,8 @@ class ImporterWindow:
             profile = self._collect()
             if profile is None:
                 return
-            if any(p.profile_id != profile.profile_id and p.name.casefold() == profile.name.casefold() for p in self.profiles):
-                raise FormError("Choose a unique profile name.")
-            profiles = [profile if p.profile_id == profile.profile_id else p for p in self.profiles]
-            if all(p.profile_id != profile.profile_id for p in self.profiles):
-                profiles.append(profile)
-            save_profiles(profiles, self.profiles_path)
-            reviewed = self.last_preview if self.last_preview is not None and self.last_preview.profile == profile else None
-            self.profiles = profiles
+            self._store_profile(profile)
+            reviewed = self._reviewed_for(profile)
             self._populate(profile)
             if reviewed is not None:
                 self._render_preview(reviewed)
@@ -456,14 +495,38 @@ class ImporterWindow:
         self.save_button.configure(state="disabled" if busy or self._profile_load_error else "normal")
         self.coverage_check.configure(state="disabled" if busy else "normal")
         self.coverage_help.configure(state="disabled" if busy else "normal")
-        saved = self.last_preview is not None and self.last_preview.profile in self.profiles
-        self.execute_button.configure(state="normal" if not busy and saved and not self.last_preview.plan.has_conflicts else "disabled")
+        self._refresh_actions(busy)
         self.cancel_button.configure(state="normal" if busy and self._executing else "disabled")
         if busy:
             self.progress.configure(mode="indeterminate")
             self.progress.start(12)
         else:
             self.progress.stop()
+
+    def _refresh_actions(self, busy):
+        """Synchronize button state/label and the hint next to it follow the current preview."""
+        preview = self.last_preview
+        ready = not busy and preview is not None and not preview.plan.has_conflicts
+        count = change_count(preview) if preview is not None else None
+        self.execute_button.configure(state="normal" if ready else "disabled",
+                                      text="Synchronize…" if not count else
+                                      f"Synchronize {count} change{'s' if count != 1 else ''}…")
+        self.action_hint.set(self._action_hint(busy))
+
+    def _action_hint(self, busy):
+        """Explain next to the buttons what the next step is, or why Synchronize is unavailable."""
+        preview = self.last_preview
+        if busy:
+            return ""
+        if preview is None:
+            return "Build a preview to see what would change. Outlook is not changed until you confirm."
+        if preview.plan.has_conflicts:
+            return "Resolve the listed conflicts, then build a new preview."
+        current = replace(preview.profile, name=self.values["name"].get().strip())
+        saving = "" if current in self.profiles else " Synchronizing also saves this profile."
+        if not change_count(preview):
+            return "No changes to apply." + saving
+        return "Review the list, then synchronize." + saving
 
     def choose_calendar(self):
         if self.jobs.busy:
@@ -480,6 +543,8 @@ class ImporterWindow:
             return
         try:
             profile = self._collect()
+            if profile is not None:
+                self._check_unique_name(profile)  # Fail now, not after the synchronize confirmation.
         except FormError as error:
             self.dialogs.showerror("Check inputs", str(error), parent=self.root)
             return
@@ -497,19 +562,24 @@ class ImporterWindow:
     def synchronize(self):
         if self.jobs.busy or self.last_preview is None:
             return
-        reviewed = self.last_preview
         try:
             profile = self._collect()
             if profile is None:
                 return
-            if profile not in load_profiles(self.profiles_path):
-                self.status.set("Save this profile before synchronizing so its import identity survives a restart.")
-                return
-            if profile != reviewed.profile:
+            reviewed = self._reviewed_for(profile)
+            if reviewed is None:
                 self._changed()
                 self.status.set("Profile changed. Build and review a new preview.")
                 return
-            approvals = confirm_preview(reviewed, lambda title, text: self.dialogs.askyesno(title, text, parent=self.root))
+            if self._profile_load_error:
+                raise ValueError("Profiles file unreadable")
+            # The profile UUID marks every import; persist it before the first write so a
+            # restart cannot orphan imports and create duplicates.
+            needs_save = profile not in load_profiles(self.profiles_path)
+            if needs_save:
+                self._check_unique_name(profile)
+            approvals = confirm_preview(reviewed, lambda title, text: self.dialogs.askyesno(title, text, parent=self.root),
+                                        save_name=profile.name if needs_save else None)
         except FormError as error:
             self.dialogs.showerror("Cannot synchronize", str(error), parent=self.root)
             return
@@ -519,6 +589,16 @@ class ImporterWindow:
         if approvals is None:
             self.status.set("Synchronization confirmation cancelled. No appointments were changed.")
             return
+        if needs_save:
+            try:
+                self._store_profile(profile)
+            except Exception:
+                self.dialogs.showerror("Profile not saved", "Cannot save profiles, so no synchronization was started. "
+                                       "No appointments were changed.", parent=self.root)
+                return
+            self.profile_combo.configure(values=[p.name for p in self.profiles])
+            self.profile_combo.current(next(i for i, p in enumerate(self.profiles) if p.profile_id == profile.profile_id))
+        self.last_preview = reviewed
         self._cancel.clear()
         self.report.set("")
         self.last_result = None
@@ -648,7 +728,7 @@ class ImporterWindow:
                 choice, preview = result.value
                 self._render_preview(preview, choice)
                 self.status.set("Preview ready. No appointments were changed."
-                                + (" Save the profile before synchronizing to preserve its import identity." if preview.profile not in self.profiles
+                                + (" Synchronizing saves the profile first to preserve its import identity." if preview.profile not in self.profiles
                                    else " Review the proposed changes before synchronizing."))
             self._set_busy(False)
         if self._alive:

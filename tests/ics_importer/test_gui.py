@@ -229,7 +229,7 @@ class TkPreviewTests(GuiHarness, TestCase):
             self.root.after(0, lambda: responsive.append(True))
             self.root.update()
             self.assertEqual(responsive, [True])
-            self.app.values["name"].set("Changed programmatically during read")
+            self.app.values["end"].set("2027-02-01")  # A field that changes the preview.
         finally:
             release.set()
         self.complete_jobs()

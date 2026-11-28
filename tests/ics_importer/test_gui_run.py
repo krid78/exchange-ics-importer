@@ -4,8 +4,11 @@ from dataclasses import replace
 from threading import Event
 import time
 from unittest import TestCase
+from unittest.mock import patch
+from uuid import uuid4
 
-from ics_gui import confirm_preview, run_summary
+from ics_gui import change_count, confirm_preview, run_summary
+from ics_profiles import load_profiles, save_profiles
 from ics_model import OperationKind, SyncOperation
 from ics_run import OperationReceipt, RunFailure, RunProgress, RunResult, RunStatus
 from ics_sync import DeletionCandidate
@@ -21,6 +24,20 @@ class ConfirmationTests(TestCase):
 
     def test_declined_confirmation_never_grants_execution(self):
         self.assertIsNone(confirm_preview(preview(profile()), lambda *args: False))
+
+    def test_save_notice_only_when_profile_is_unsaved(self):
+        texts = []
+        confirm_preview(preview(profile()), lambda title, text: texts.append(text) or True)
+        confirm_preview(preview(profile()), lambda title, text: texts.append(text) or True, save_name="Timetable")
+        self.assertNotIn("saved first", texts[0])
+        self.assertIn("“Timetable” is saved first", texts[1])
+
+    def test_change_count_excludes_blocked_removals(self):
+        value = preview(profile())
+        blocked = DeletionCandidate(target(), "Source identity absent", ("Source export coverage is unconfirmed",))
+        eligible = DeletionCandidate(target(), "Explicit source cancellation", ("Deletion preview requires explicit confirmation",))
+        self.assertEqual(change_count(value), 1)
+        self.assertEqual(change_count(replace(value, plan=replace(value.plan, pending_deletions=(blocked, eligible)))), 2)
 
     def test_coverage_blocker_cannot_be_overridden_by_confirmation(self):
         value = preview(profile())
@@ -210,22 +227,89 @@ class GuiRunTests(GuiHarness, TestCase):
         self.app.values["zone"].set("UTC")
         self.assertFalse(self.app.complete_export.get())
 
-    def test_unsaved_identity_cannot_execute_and_saving_keeps_valid_preview(self):
+    def test_synchronize_saves_unsaved_profile_before_first_write(self):
         self.fill()
         self.app.build_preview()
         self.complete_jobs()
-        reviewed = self.app.last_preview
-        self.assertEqual(str(self.app.execute_button.cget("state")), "disabled")
-        self.app.synchronize()
-        self.coordinator.execute.assert_not_called()
-        self.assertIn("Save this profile", self.app.status.get())
-        self.app.save_profile()
-        self.assertIs(self.app.last_preview, reviewed)
         self.assertEqual(str(self.app.execute_button.cget("state")), "normal")
+        self.assertIn("also saves this profile", self.app.action_hint.get())
+        self.dialogs.askyesno.return_value = True
+        saved_at_execution = []
+        def execute(selected, reviewed, **kwargs):
+            saved_at_execution.append(selected in load_profiles(self.path))
+            return self.result(selected, reviewed, **kwargs)
+        self.coordinator.execute.side_effect = execute
+        self.app.synchronize()
+        self.complete_jobs()
+        self.assertEqual(saved_at_execution, [True])
+        self.assertIn("saved first", self.dialogs.askyesno.call_args.args[1])
+        self.assertEqual(self.app.last_result.status, RunStatus.COMPLETED)
 
-    def test_removed_persisted_profile_cannot_start_run(self):
-        self.prepare()
-        self.path.unlink()
+    def test_declined_confirmation_saves_nothing(self):
+        self.fill()
+        self.app.build_preview()
+        self.complete_jobs()
+        self.dialogs.askyesno.return_value = False
         self.app.synchronize()
         self.coordinator.execute.assert_not_called()
-        self.assertIn("Save this profile", self.app.status.get())
+        self.assertFalse(self.path.exists())
+
+    def test_save_failure_starts_no_run(self):
+        self.fill()
+        self.app.build_preview()
+        self.complete_jobs()
+        self.dialogs.askyesno.return_value = True
+        with patch("ics_gui.save_profiles", side_effect=OSError("disk full")):
+            self.app.synchronize()
+        self.coordinator.execute.assert_not_called()
+        self.assertIn("No appointments were changed", self.dialogs.showerror.call_args.args[1])
+
+    def test_removed_persisted_profile_is_saved_again_with_same_identity(self):
+        self.prepare()
+        identity = self.app.last_preview.profile.profile_id
+        self.path.unlink()
+        self.coordinator.execute.side_effect = self.result
+        self.app.synchronize()
+        self.complete_jobs()
+        self.assertEqual([p.profile_id for p in load_profiles(self.path)], [identity])
+        self.coordinator.execute.assert_called_once()
+
+    def test_rename_after_preview_keeps_preview_and_saves_new_name(self):
+        self.prepare()
+        reviewed = self.app.last_preview
+        self.app.values["name"].set("Renamed timetable")
+        self.assertIsNotNone(self.app.last_preview)
+        self.assertEqual(len(self.app.tree.get_children()), len(reviewed.plan.operations))
+        self.assertEqual(str(self.app.execute_button.cget("state")), "normal")
+        self.coordinator.execute.side_effect = self.result
+        self.app.synchronize()
+        self.complete_jobs()
+        selected, used = self.coordinator.execute.call_args.args
+        self.assertEqual(selected.name, "Renamed timetable")
+        self.assertEqual(used.profile, selected)
+        self.assertEqual(used.plan, reviewed.plan)
+        self.assertEqual([p.name for p in load_profiles(self.path)], ["Renamed timetable"])
+
+    def test_material_change_after_preview_still_requires_new_preview(self):
+        self.prepare()
+        self.app.values["end"].set("2027-02-01")
+        self.assertIsNone(self.app.last_preview)
+        self.assertEqual(str(self.app.execute_button.cget("state")), "disabled")
+        self.assertIn("Build a preview", self.app.action_hint.get())
+
+    def test_button_names_change_count(self):
+        self.fill()
+        self.assertEqual(str(self.app.execute_button.cget("text")), "Synchronize…")
+        self.app.build_preview()
+        self.complete_jobs()
+        self.assertEqual(str(self.app.execute_button.cget("text")), "Synchronize 1 change…")
+
+    def test_duplicate_name_is_rejected_at_preview(self):
+        other = replace(profile(), profile_id=uuid4(), name="Taken")
+        save_profiles([other], self.path)
+        self.app.profiles = [other]
+        self.fill()
+        self.app.values["name"].set("taken")
+        self.app.build_preview()
+        self.coordinator.preview.assert_not_called()
+        self.assertIn("unique profile name", self.dialogs.showerror.call_args.args[1])

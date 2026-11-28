@@ -56,10 +56,16 @@ next to it.
 6. Leave **Source includes all events in this period — allow removal of missing
    imports** unchecked unless the feed really contains every event of that
    period. Additions and updates still work without it.
-7. Choose **Save profile**, then **Build preview**. A preview changes nothing.
-8. Choose **Synchronize preview**, review the summary and confirm. Each row
+7. Choose **Build preview**. A preview changes nothing. The line below the
+   buttons tells you the next step, or why synchronizing is not possible yet.
+8. Choose **Synchronize N changes…**, review the summary and confirm. A new or
+   edited profile is saved first, before any appointment changes. Each row
    updates once its change has been verified in Outlook. **Cancel run** stops
    between operations.
+
+**Save profile** stores a profile without synchronizing. Renaming a profile
+keeps the current preview. Changing the feed, calendar, period or timezone
+requires a new preview.
 
 ## Later runs
 

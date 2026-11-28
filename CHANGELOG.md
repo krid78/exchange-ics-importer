@@ -3,6 +3,18 @@
 All notable changes are documented here. Versions follow
 [Semantic Versioning](https://semver.org/); 0.x releases are pre-releases.
 
+## [Unreleased]
+
+### Changed
+- Synchronizing no longer requires saving the profile first. A new or edited
+  profile is saved automatically after you confirm and before any appointment
+  changes. The confirmation says so. Cancelling saves nothing.
+- The Synchronize button shows the number of changes. A line below the buttons
+  explains the next step or why synchronizing is unavailable. The header shows
+  the three steps.
+- Renaming a profile keeps the current preview. Duplicate profile names are
+  reported when the preview is built, not after confirming.
+
 ## [0.1.0] - 2026-11-28
 
 First standalone release, extracted from `krid78/exchange-mirror`
