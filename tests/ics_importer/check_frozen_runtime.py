@@ -46,7 +46,8 @@ def main():
             raise RuntimeError("Frozen runtime check failed or ran elevated")
         if (directory / "appdata").exists():
             raise RuntimeError("Runtime check unexpectedly used user profile storage")
-        print("PASS: portable runtime, normal user, offline parser/timezones/profiles, idle GUI")
+        user = "elevated (allowed)" if data.get("elevated") else "normal user"
+        print(f"PASS: portable runtime, {user}, offline parser/timezones/profiles, idle GUI")
 
 
 if __name__ == "__main__":
