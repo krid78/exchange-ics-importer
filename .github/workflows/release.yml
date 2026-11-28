@@ -69,10 +69,11 @@ jobs:
 
           # Release notes: the matching CHANGELOG section plus provenance.
           $lines = Get-Content CHANGELOG.md
-          $start = [array]::IndexOf($lines, ($lines | Where-Object { $_ -like "## [$v]*" } | Select-Object -First 1))
+          $start = -1
+          for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i].StartsWith("## [$v]")) { $start = $i; break } }
           if ($start -lt 0) { throw "CHANGELOG.md has no section for $v" }
           $end = $lines.Count
-          for ($i = $start + 1; $i -lt $lines.Count; $i++) { if ($lines[$i] -like "## *") { $end = $i; break } }
+          for ($i = $start + 1; $i -lt $lines.Count; $i++) { if ($lines[$i].StartsWith("## ")) { $end = $i; break } }
           $notes = @($lines[($start + 1)..($end - 1)])
           $notes += ""
           $notes += "Built from ``main`` commit ${{ github.sha }} on GitHub Actions (windows-latest, Python 3.12 x64)."
