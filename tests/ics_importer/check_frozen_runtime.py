@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--distribution", type=Path, default=ROOT / "dist/ics-importer")
+    parser.add_argument("--allow-elevated", action="store_true",
+                        help="Accept an elevated run (CI runners are administrators); locally keep the check")
     args = parser.parse_args()
     base = ROOT / ".venv/tmp"
     base.mkdir(parents=True, exist_ok=True)
@@ -39,7 +41,8 @@ def main():
             raise RuntimeError("Frozen runtime produced no diagnostic report")
         data = json.loads(report.read_text(encoding="utf-8"))
         print(json.dumps(data, indent=2))
-        if result.returncode != 0 or not data.get("ok") or not data.get("frozen") or data.get("elevated") is not False:
+        elevated_ok = data.get("elevated") is False or (args.allow_elevated and data.get("elevated") is True)
+        if result.returncode != 0 or not data.get("ok") or not data.get("frozen") or not elevated_ok:
             raise RuntimeError("Frozen runtime check failed or ran elevated")
         if (directory / "appdata").exists():
             raise RuntimeError("Runtime check unexpectedly used user profile storage")
