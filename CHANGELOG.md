@@ -3,7 +3,7 @@
 All notable changes are documented here. Versions follow
 [Semantic Versioning](https://semver.org/); 0.x releases are pre-releases.
 
-## [Unreleased]
+## [0.2.0] - 2026-11-28
 
 ### Changed
 - Synchronizing no longer requires saving the profile first. A new or edited
@@ -14,6 +14,12 @@ All notable changes are documented here. Versions follow
   the three steps.
 - Renaming a profile keeps the current preview. Duplicate profile names are
   reported when the preview is built, not after confirming.
+
+### Fixed
+- `SHA256SUMS.txt` in releases uses LF line endings, so `sha256sum -c` works
+  as well as `Get-FileHash`.
+- CI: the frozen-runtime check accepts the elevated GitHub runner and reports it
+  correctly; the check still requires a normal user locally.
 
 ## [0.1.0] - 2026-11-28
 
