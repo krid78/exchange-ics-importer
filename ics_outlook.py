@@ -10,7 +10,17 @@ from uuid import UUID
 from ics_model import EventFields, EventIdentity, EventStatus, OperationKind, SyncOperation, TargetState
 from ics_profiles import Destination
 from ics_sync import TargetInventory, UnmanagedItem, project_event, target_matches
-from sync_policy import parse_categories
+
+
+def parse_categories(value, separator):
+    """Parse complete names using Outlook's regional list separator.
+
+    Same semantics as ``sync_policy.parse_categories`` in exchange-mirror at
+    commit e735f5e; copied locally so the importer imports no Mirror module.
+    """
+    if not separator:
+        raise ValueError("Category separator must not be empty")
+    return [name.strip() for name in (value or "").split(separator) if name.strip()]
 
 
 MARKER_PROFILE = "IcsImportProfileId"

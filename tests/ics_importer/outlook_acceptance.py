@@ -2,10 +2,13 @@
 
 Run with --run; --cleanup recovers only this run's marked synthetic appointments.
 No network, messages, account synchronization or production-calendar writes.
+Optional Exchange Mirror interoperability: pass --mirror-checkout with the path to
+a separate exchange-mirror checkout; without it no Mirror code is loaded.
 """
 import argparse
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
+import importlib
 import json
 import logging
 import os
@@ -92,8 +95,11 @@ def originals(profile):
         return {item.identity.uid: item.entry_id for item in own}
 
 
-def mirror_action(profile, action, source_id=None):
-    import mirror
+def mirror_action(profile, action, source_id=None, checkout=None):
+    if checkout is None:
+        return  # Standalone run: Mirror interoperability is opt-in.
+    sys.path.insert(0, str(checkout))
+    mirror = importlib.import_module("mirror")  # Only from the explicit checkout.
     mirror._initialized = True
     mirror.config = SimpleNamespace(DRY_RUN=False, MIRROR_SUBJECT_PREFIX="[Mirror] ",
         MIRROR_CATEGORY="Mirrored", DO_NOT_SYNC_CATEGORY="DoNotSync", SECRET_CATEGORY="Secret",
@@ -137,7 +143,7 @@ def cleanup(path):
     path.unlink()
 
 
-def phase(name, path):
+def phase(name, path, mirror_checkout=None):
     profile = load_profile(path)
     a = ("a", "A", "TENTATIVE")
     c = ("c", "C", "CONFIRMED")
@@ -153,14 +159,14 @@ def phase(name, path):
     run_sync(profile, [("a", "A", "CANCELLED"), c], path,
              dict(create=0, update=0, delete=2, unchanged=1))
     c_id = originals(profile)["acceptance-c"]
-    mirror_action(profile, "create", c_id)
+    mirror_action(profile, "create", c_id, mirror_checkout)
     run_sync(profile, [("c", "C updated", "CONFIRMED")], path,
              dict(create=0, update=1, delete=0, unchanged=0))
     assert originals(profile)["acceptance-c"] == c_id
-    mirror_action(profile, "update", c_id)
+    mirror_action(profile, "update", c_id, mirror_checkout)
     run_sync(profile, [], path, dict(create=0, update=0, delete=1, unchanged=0))
     assert originals(profile) == {}
-    mirror_action(profile, "delete")  # Survived importer deletion as an unmanaged item.
+    mirror_action(profile, "delete", checkout=mirror_checkout)  # Survived importer deletion as an unmanaged item.
 
 
 def main():
@@ -169,9 +175,13 @@ def main():
     parser.add_argument("--cleanup", action="store_true")
     parser.add_argument("--phase", choices=("seed", "resume"), help=argparse.SUPPRESS)
     parser.add_argument("--state", type=Path, default=ROOT / ".venv/tmp/ics-acceptance-state.json")
+    parser.add_argument("--mirror-checkout", type=Path,
+                        help="Optional exchange-mirror checkout for the interoperability check")
     args = parser.parse_args()
+    if args.mirror_checkout is not None and not (args.mirror_checkout / "mirror.py").is_file():
+        parser.error("--mirror-checkout must contain mirror.py")
     if args.phase:
-        phase(args.phase, args.state)
+        phase(args.phase, args.state, args.mirror_checkout)
     elif args.cleanup:
         cleanup(args.state)
     elif args.run:
@@ -185,10 +195,15 @@ def main():
         args.state.write_text(json.dumps(dict(profile_id=str(uuid4()), destination=asdict(destination))), encoding="utf-8")
         try:
             for name, expected in (("seed", 23), ("resume", 0)):
+                mirror = (["--mirror-checkout", str(args.mirror_checkout.resolve())]
+                          if args.mirror_checkout else [])
                 result = subprocess.run([sys.executable, str(Path(__file__).resolve()),
-                    "--phase", name, "--state", str(args.state)], cwd=ROOT, timeout=60)
+                    "--phase", name, "--state", str(args.state), *mirror], cwd=ROOT, timeout=60)
                 assert result.returncode == expected, (name, result.returncode)
-            print("PASS: crash/restart, idempotency, update, cancellation, absence deletion, Busy=2, mirror isolation")
+            print("PASS: crash/restart, idempotency, update, cancellation, absence deletion, Busy=2"
+                  + (", mirror isolation" if args.mirror_checkout else ""))
+            if not args.mirror_checkout:
+                print("SKIPPED: Mirror interoperability (no --mirror-checkout)")
             print("OPEN: Exchange server free/busy and Outlook-client restart")
         finally:
             cleanup(args.state)
